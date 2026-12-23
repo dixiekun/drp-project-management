@@ -66,7 +66,7 @@ export function EditTaskForm({ task, open, onOpenChange, onSuccess }: EditTaskFo
       status: task.status,
       priority: task.priority,
       category: task.category || "",
-      timeEstimate: task.timeEstimate?.toString() || "",
+      timeEstimate: task.timeEstimate ? (task.timeEstimate / 60).toString() : "",
       dueDate: task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : "",
     },
   });
@@ -93,7 +93,7 @@ export function EditTaskForm({ task, open, onOpenChange, onSuccess }: EditTaskFo
   const onSubmit = async (data: TaskFormData) => {
     setIsSubmitting(true);
     try {
-      const timeEstimate = data.timeEstimate ? parseInt(data.timeEstimate) * 60 : undefined;
+      const timeEstimate = data.timeEstimate ? parseInt(data.timeEstimate) * 60 : null;
       const dueDate = data.dueDate ? new Date(data.dueDate) : undefined;
 
       await updateTask(task.id, {

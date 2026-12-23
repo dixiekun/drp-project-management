@@ -1,34 +1,40 @@
 import { currentUser } from "@clerk/nextjs/server";
+import Link from "next/link";
+import { formatDistanceToNow } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Users, FolderKanban, CheckSquare, Clock } from "lucide-react";
 
 export default async function DashboardPage() {
   const user = await currentUser();
 
+  // Imported here because loading the database module at build time needs a live Turso connection.
+  const { getDashboardData } = await import("@/actions/dashboard");
+  const data = await getDashboardData();
+
   const stats = [
     {
       title: "Active Clients",
-      value: "12",
+      value: data.activeClients,
       icon: Users,
-      description: "+2 from last month",
+      description: "Currently active",
     },
     {
       title: "Active Projects",
-      value: "8",
+      value: data.activeProjects,
       icon: FolderKanban,
-      description: "3 due this week",
+      description: `${data.projectsDueSoon} due in the next 7 days`,
     },
     {
       title: "Tasks In Progress",
-      value: "24",
+      value: data.inProgress,
       icon: CheckSquare,
-      description: "6 blocked",
+      description: `${data.blocked} blocked`,
     },
     {
-      title: "Hours This Week",
-      value: "32",
+      title: "Hours Tracked",
+      value: `${Math.floor(data.minutesTracked / 60)}h`,
       icon: Clock,
-      description: "80% of target",
+      description: `of ${Math.floor(data.minutesEstimated / 60)}h estimated`,
     },
   ];
 
@@ -67,9 +73,34 @@ export default async function DashboardPage() {
           <CardTitle>Recent Activity</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">
-            No recent activity. Start by creating your first project or client.
-          </p>
+          {data.recentTasks.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No recent activity. Start by creating your first project or client.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {data.recentTasks.map((task) => (
+                <li
+                  key={task.id}
+                  className="flex items-center justify-between gap-4 text-sm"
+                >
+                  <Link
+                    href={`/projects/${task.project.id}`}
+                    className="min-w-0 truncate hover:underline"
+                  >
+                    <span className="font-medium">{task.title}</span>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      in {task.project.name}
+                    </span>
+                  </Link>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
     </div>

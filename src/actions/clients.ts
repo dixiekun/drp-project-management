@@ -1,15 +1,15 @@
 "use server";
 
 import { db } from "@/db";
-import { clients, type NewClient } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
+import { clients, documents, projects, type NewClient } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { syncCurrentUser } from "./users";
+import { assertClientAccess, ownedClient, requireUserId } from "@/lib/access";
+import { deleteDocumentFiles } from "@/lib/document-files";
 
 export async function createClient(data: Omit<NewClient, "id" | "createdBy" | "createdAt" | "updatedAt">) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   // Ensure user exists in database
   await syncCurrentUser();
@@ -24,31 +24,29 @@ export async function createClient(data: Omit<NewClient, "id" | "createdBy" | "c
 }
 
 export async function getClients() {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   return await db.query.clients.findMany({
+    where: eq(clients.createdBy, userId),
     orderBy: (clients, { desc }) => [desc(clients.createdAt)],
   });
 }
 
 export async function getClientById(id: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   return await db.query.clients.findFirst({
-    where: eq(clients.id, id),
+    where: ownedClient(id, userId),
   });
 }
 
 export async function updateClient(id: string, data: Partial<NewClient>) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   const updated = await db
     .update(clients)
-    .set({ ...data, updatedAt: new Date() })
-    .where(eq(clients.id, id))
+    .set({ ...data, id, createdBy: userId, updatedAt: new Date() })
+    .where(ownedClient(id, userId))
     .returning();
 
   revalidatePath("/clients");
@@ -57,9 +55,17 @@ export async function updateClient(id: string, data: Partial<NewClient>) {
 }
 
 export async function deleteClient(id: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
-  await db.delete(clients).where(eq(clients.id, id));
+  await assertClientAccess(id, userId);
+
+  const clientDocuments = await db
+    .select({ url: documents.url, uploadedBy: documents.uploadedBy })
+    .from(documents)
+    .innerJoin(projects, eq(documents.projectId, projects.id))
+    .where(eq(projects.clientId, id));
+  await deleteDocumentFiles(clientDocuments);
+
+  await db.delete(clients).where(ownedClient(id, userId));
   revalidatePath("/clients");
 }

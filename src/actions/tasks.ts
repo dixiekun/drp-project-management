@@ -2,15 +2,21 @@
 
 import { db } from "@/db";
 import { tasks, type NewTask } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
 import { eq, and, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import {
+  assertProjectAccess,
+  inOwnedProjects,
+  ownedTask,
+  requireUserId,
+} from "@/lib/access";
 
 export async function createTask(
   data: Omit<NewTask, "id" | "createdAt" | "updatedAt">
 ) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
+
+  await assertProjectAccess(data.projectId, userId);
 
   // Get the max position for the status column
   const maxPosition = await db.query.tasks.findFirst({
@@ -36,10 +42,10 @@ export async function createTask(
 }
 
 export async function getTasks() {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   return await db.query.tasks.findMany({
+    where: inOwnedProjects(userId),
     with: {
       project: {
         with: {
@@ -54,11 +60,10 @@ export async function getTasks() {
 }
 
 export async function getTasksByProjectId(projectId: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   return await db.query.tasks.findMany({
-    where: eq(tasks.projectId, projectId),
+    where: and(eq(tasks.projectId, projectId), inOwnedProjects(userId)),
     with: {
       assignee: true,
       reporter: true,
@@ -68,11 +73,10 @@ export async function getTasksByProjectId(projectId: string) {
 }
 
 export async function getTaskById(id: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   return await db.query.tasks.findFirst({
-    where: eq(tasks.id, id),
+    where: ownedTask(id, userId),
     with: {
       project: {
         with: {
@@ -86,13 +90,14 @@ export async function getTaskById(id: string) {
 }
 
 export async function updateTask(id: string, data: Partial<NewTask>) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
+
+  if (data.projectId) await assertProjectAccess(data.projectId, userId);
 
   const updated = await db
     .update(tasks)
-    .set({ ...data, updatedAt: new Date() })
-    .where(eq(tasks.id, id))
+    .set({ ...data, id, updatedAt: new Date() })
+    .where(ownedTask(id, userId))
     .returning();
 
   revalidatePath("/tasks");
@@ -107,8 +112,7 @@ export async function updateTaskStatus(
   status: string,
   position: number
 ) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   const updated = await db
     .update(tasks)
@@ -117,7 +121,7 @@ export async function updateTaskStatus(
       position,
       updatedAt: new Date(),
     })
-    .where(eq(tasks.id, id))
+    .where(ownedTask(id, userId))
     .returning();
 
   revalidatePath("/tasks");
@@ -128,11 +132,10 @@ export async function updateTaskStatus(
 }
 
 export async function deleteTask(id: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   const task = await getTaskById(id);
-  await db.delete(tasks).where(eq(tasks.id, id));
+  await db.delete(tasks).where(ownedTask(id, userId));
 
   revalidatePath("/tasks");
   if (task?.projectId) {

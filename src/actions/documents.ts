@@ -2,28 +2,16 @@
 
 import { db } from "@/db";
 import { documents, type NewDocument } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { syncCurrentUser } from "./users";
-import { createClient } from "@libsql/client";
-
-// Cache the client to reuse connection
-let cachedClient: ReturnType<typeof createClient> | null = null;
-
-function getClient() {
-  if (!cachedClient) {
-    cachedClient = createClient({
-      url: process.env.TURSO_DATABASE_URL!,
-      authToken: process.env.TURSO_AUTH_TOKEN!,
-    });
-  }
-  return cachedClient;
-}
+import { assertProjectAccess, requireUserId } from "@/lib/access";
+import { deleteDocumentFiles } from "@/lib/document-files";
 
 export async function createDocument(data: Omit<NewDocument, "id" | "uploadedBy" | "createdAt" | "updatedAt">) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
+
+  await assertProjectAccess(data.projectId, userId);
 
   // Ensure user exists in database
   await syncCurrentUser();
@@ -38,8 +26,8 @@ export async function createDocument(data: Omit<NewDocument, "id" | "uploadedBy"
 }
 
 export async function getDocumentsByProjectId(projectId: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
+  await assertProjectAccess(projectId, userId);
 
   console.log("Starting documents query with HTTP...");
   const start = Date.now();
@@ -92,39 +80,23 @@ export async function getDocumentsByProjectId(projectId: string) {
 }
 
 export async function deleteDocument(id: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   const document = await db.query.documents.findFirst({
     where: eq(documents.id, id),
   });
 
   if (!document) throw new Error("Document not found");
+  await assertProjectAccess(document.projectId, userId);
 
+  await deleteDocumentFiles([document]);
   await db.delete(documents).where(eq(documents.id, id));
   revalidatePath(`/projects/${document.projectId}`);
 }
 
-export async function updateDocumentContent(id: string, content: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
-
-  const updated = await db
-    .update(documents)
-    .set({ content, updatedAt: new Date() })
-    .where(eq(documents.id, id))
-    .returning();
-
-  if (updated[0]) {
-    revalidatePath(`/projects/${updated[0].projectId}`);
-  }
-
-  return updated[0];
-}
-
 export async function getDocumentsWithContentByProjectId(projectId: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
+  await assertProjectAccess(projectId, userId);
 
   console.log("Fetching documents with content for AI...");
   const start = Date.now();

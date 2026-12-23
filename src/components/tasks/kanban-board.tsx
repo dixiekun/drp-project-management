@@ -14,6 +14,7 @@ interface KanbanBoardProps {
 const columns = [
   { id: "todo", title: "To Do", color: "bg-gray-100" },
   { id: "in_progress", title: "In Progress", color: "bg-blue-100" },
+  { id: "blocked", title: "Blocked", color: "bg-red-100" },
   { id: "in_review", title: "In Review", color: "bg-yellow-100" },
   { id: "done", title: "Done", color: "bg-green-100" },
 ];
@@ -27,7 +28,7 @@ export function KanbanBoard({ tasks, onTasksChange }: KanbanBoardProps) {
 
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         {columns.map((column) => {
           const columnTasks = getTasksByStatus(column.id);
 

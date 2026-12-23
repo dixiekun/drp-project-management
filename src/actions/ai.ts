@@ -2,20 +2,17 @@
 
 import { GoogleGenAI } from "@google/genai";
 import { db } from "@/db";
-import { projects } from "@/db/schema";
-import { auth } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { ownedProject, requireUserId } from "@/lib/access";
 import { getDocumentsWithContentByProjectId } from "./documents";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 export async function askAI(projectId: string, question: string) {
-  const { userId } = await auth();
-  if (!userId) throw new Error("Unauthorized");
+  const userId = await requireUserId();
 
   // Get project details
   const project = await db.query.projects.findFirst({
-    where: eq(projects.id, projectId),
+    where: ownedProject(projectId, userId),
     with: {
       client: true,
     },
